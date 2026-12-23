@@ -36,7 +36,8 @@ class WorkflowTests(unittest.TestCase):
         proof = self.path.with_name(channel + ".json")
         write_manifest(proof, {
             "author": "Cayama Hair", "identity_id": IDENTITIES[channel], "url": POSTS[channel],
-            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "observed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "disclosure": "No prompt in the test fixture",
             "copy_matched": True, "image_matched": True, **overrides,
         })
         return update_manifest(self.path, channel, "published", url=POSTS[channel],
@@ -111,6 +112,13 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                 self.verify(**{field: value})
         self.assertEqual(load_manifest(self.path), initial)
+
+    def test_evidence_must_be_current_and_record_disclosure(self):
+        self.start()
+        for change in ({"disclosure": ""}, {"observed_at": "2001-01-01T09:00:00Z"},
+                       {"observed_at": "2099-01-01T09:00:00Z"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.verify(**change)
 
     def test_bad_post_links(self):
         for channel, url in [(FB, "https://www.facebook.com/cayamahair"),

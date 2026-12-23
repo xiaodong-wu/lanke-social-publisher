@@ -3,10 +3,9 @@
 import argparse
 import json
 import sys
-from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from update_manifest import IDENTITIES, load_manifest, read_evidence, validate_post_url
+from update_manifest import IDENTITIES, load_manifest, read_evidence, validate_post_url, parse_time
 
 
 def expected_row(manifest):
@@ -19,10 +18,8 @@ def expected_row(manifest):
                 or not record.get("submission_started_at")):
             raise ValueError(f"Missing {channel} publication")
         url = validate_post_url(channel, record["url"])
-        read_evidence(record["evidence"], channel, url)
-        timestamp = datetime.fromisoformat(record["verified_at"])
-        if timestamp.tzinfo is None:
-            raise ValueError("Missing time zone")
+        read_evidence(record["evidence"], channel, url, record["submission_started_at"], record["verified_at"])
+        timestamp = parse_time(record["verified_at"])
         times.append(timestamp)
         urls.append(url)
     stamp = max(times).astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M:%S")

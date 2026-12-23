@@ -57,14 +57,25 @@ def validate_post_url(channel, value):
     return value
 
 
-def read_evidence(path, channel, url):
+def parse_time(value):
+    if not isinstance(value, str):
+        raise ValueError("Timestamp is required")
+    stamp = datetime.fromisoformat(value.removesuffix("Z") + ("+00:00" if value.endswith("Z") else ""))
+    if stamp.tzinfo is None:
+        raise ValueError("Timestamp requires a time zone")
+    return stamp
+
+
+def read_evidence(path, channel, url, started_at, verified_at):
     proof = json.loads(Path(path).read_text(encoding="utf-8"))
     if (proof.get("identity_id") != IDENTITIES[channel] or proof.get("url") != url
             or "".join(proof.get("author", "").lower().split()) != "cayamahair" or not proof.get("observed_at")
             or proof.get("copy_matched") is not True or proof.get("image_matched") is not True):
         raise ValueError("Public post evidence must confirm publisher, URL, text and image")
-    if datetime.fromisoformat(proof["observed_at"]).tzinfo is None:
-        raise ValueError("Observation requires a timestamp with a timezone")
+    if not isinstance(proof.get("disclosure"), str) or not proof["disclosure"].strip():
+        raise ValueError("Record disclosure controls, including if none were displayed")
+    if not parse_time(started_at) <= parse_time(proof["observed_at"]) <= parse_time(verified_at):
+        raise ValueError("Observation time must fall between submission and verification")
     return proof
 
 
@@ -97,7 +108,7 @@ def update_manifest(path, channel, status, *, url=None, error=None, submission_s
             validate_post_url(channel, url)
             if not evidence:
                 raise ValueError("Save verified public evidence first")
-            read_evidence(evidence, channel, url)
+            read_evidence(evidence, channel, url, old["submission_started_at"], now)
             record.update(url=url, evidence=str(Path(evidence).resolve()), verified_at=now)
             record.pop("error", None)
         elif status in {"blocked", "failed"} and error:

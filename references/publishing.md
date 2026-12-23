@@ -23,10 +23,10 @@ python3 "$S/update_manifest.py" "$M" --channel "$CH" --status pending --submissi
 |---|---|
 | author | 观察到的 Cayama Hair 作者名称 |
 | identity_id | 字符串，Facebook 用 cayamahair，LinkedIn 用 144286659 |
-| observed_at | 带时区 ISO 8601 核验时间 |
+| observed_at | 带时区 ISO 8601 核验时间，在提交标记与写入核验结果之间 |
 | url | 从平台取得并验证的 HTTPS 帖子链接 |
 | copy_matched、image_matched | 只有实际对照成功才各记为布尔值 true |
-| disclosure | 可见的披露选项及实际处理，可附其他观察记录 |
+| disclosure | 记录披露选项及实际处理，无提示时明确写明未见提示 |
 
 ```bash
 python3 "$S/update_manifest.py" "$M" --channel "$CH" --status published \
