@@ -123,8 +123,27 @@ UNSUPPORTED = re.compile(
 )
 
 
+LABEL_RE = re.compile(
+    r"(?<![a-z])(?:ai\b|ai[-_ ]?(?:generated|created|content|art\b|illustration|image|label|made)|"
+    r"artificial intelligence\b|made with ai\b)", re.I
+)
+
+
+def check_artwork(review):
+    if review.get("asset_type") not in {"brand_original", "illustration"}:
+        raise ValueError("Use verified brand imagery or clearly non-photorealistic illustration")
+    audit = review.get("disclosure_review")
+    if (not isinstance(audit, dict) or audit.get("required") is not False
+            or not isinstance(audit.get("basis"), str) or not audit["basis"].strip()):
+        raise ValueError("Check both platforms and use an asset that needs no disclosure label")
+    if LABEL_RE.search(review.get("alt_text", "")):
+        raise ValueError("Describe only the visible content in optional alternative text")
+
+
 def consumer_check(value, model):
     validate_no_website_links(value)
+    if LABEL_RE.search(value):
+        raise ValueError("Use consumer copy without optional AI labels")
     if re.search(r"[\u3400-\u9fff]", value):
         raise ValueError("Write in American English")
     if UNSUPPORTED.search(value):
@@ -176,6 +195,7 @@ def validate_campaign(manifest):
     if plan.get("source_url") != product_url or not plan.get("core_keyword"):
         raise ValueError("Check content plan source and model")
     review = json.loads(artifact_path(manifest, "review").read_text(encoding="utf-8"))
+    check_artwork(review)
     checks = ("source_review", "copy_review", "image_review", "lifestyle_review")
     if (review.get("product_url") != product_url or review.get("material_issues")
             or any(review.get(k) != "passed" for k in checks) or not review.get("scene")):

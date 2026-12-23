@@ -1,4 +1,5 @@
-"""Offline tests for publication markers, verification and local reporting."""
+"""Offline tests for publication markers, verification and Sheets reporting."""
+import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -6,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from update_manifest import IDENTITIES, load_manifest, update_manifest, validate_post_url, write_manifest
+from validate_completion import expected_row, validate_completion
 
 FB, LI = "facebook", "linkedin"
 POSTS = {
@@ -18,9 +20,17 @@ class WorkflowTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.path = Path(tmp.name) / "manifest.json"
+        self.path = Path(tmp.name) / "campaign-runs" / "sample" / "manifest.json"
+        self.config = Path(tmp.name) / ".lanke-reporting.json"
+        self.sheet = {"spreadsheet_id": "example-sheet", "sheet_name": "工作表1"}
+        self.readback = self.path.with_name("sheet-readback.json")
+        settings = patch.dict(os.environ, {"LANKE_SHEET_CONFIG": ""})
+        settings.start()
+        self.addCleanup(settings.stop)
+        write_manifest(self.config, self.sheet)
         self.data = {
             "skill": "lanke-social-publisher", "mode": "live", "status": "prepared",
+            "artifacts": {"product_json": str(self.path.with_name("product.json"))},
             "channels": {c: {"status": "pending", "identity_id": i} for c, i in IDENTITIES.items()},
             "history": [], "reporting": {},
         }
@@ -43,9 +53,22 @@ class WorkflowTests(unittest.TestCase):
         return update_manifest(self.path, channel, "published", url=POSTS[channel],
                                identity_id=publisher or IDENTITIES[channel], evidence=proof)
 
-    def test_two_verified_posts_and_stable_reporting_row(self):
-        from validate_completion import expected_row, validate_completion
+    def both_posts(self):
+        for channel in (FB, LI):
+            self.start(channel)
+            self.verify(channel)
+        return load_manifest(self.path)
 
+    def save_readback(self, **changes):
+        proof = {**self.sheet, "row": 8, "sheet_id": 0, "matching_rows": 1,
+                 "facebook_rows": [8], "linkedin_rows": [8],
+                 "values": expected_row(load_manifest(self.path)), **changes}
+        write_manifest(self.readback, proof)
+
+    def report(self):
+        return update_manifest(self.path, "google_sheet", "reported", evidence=self.readback)
+
+    def test_two_verified_posts_and_stable_reporting_row(self):
         self.start()
         first = self.verify()
         self.assertEqual(first["status"], "partial")
@@ -54,14 +77,78 @@ class WorkflowTests(unittest.TestCase):
         self.start(LI)
         both = self.verify(LI)
         self.assertEqual(both["status"], "published")
-        self.assertEqual(validate_completion(both)["status"], "complete")
+        with self.assertRaises(ValueError):
+            validate_completion(both)
+        self.save_readback()
+        complete = self.report()
+        self.assertEqual(validate_completion(complete)["status"], "complete")
         when = datetime.fromisoformat(both["channels"][LI]["verified_at"])
         local_time = when.astimezone(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
         self.assertEqual(expected_row(load_manifest(self.path)),
                          ["cayamahair.com", local_time, "不适用（仅社媒）", POSTS[FB], POSTS[LI]])
         write_manifest(self.path.with_name("facebook.json"), {})
         with self.assertRaises(ValueError):
-            validate_completion(both)
+            validate_completion(complete)
+
+    def test_reporting_repair_preserves_posts_and_history(self):
+        both = self.both_posts()
+        stopped = update_manifest(self.path, "google_sheet", "blocked", error="Uncertain append")
+        self.assertEqual(stopped["channels"], both["channels"])
+        with self.assertRaises(ValueError):
+            validate_completion(stopped)
+        self.save_readback()
+        result = self.report()
+        self.assertEqual(result["channels"], both["channels"])
+        self.assertEqual(self.report(), result)
+        self.assertEqual([e["status"] for e in result["history"][-2:]], ["blocked", "reported"])
+        self.assertEqual(validate_completion(result)["google_sheet"]["row"], 8)
+        with self.assertRaises(ValueError):
+            update_manifest(self.path, "google_sheet", "blocked", error="Do not reset")
+        self.save_readback(facebook_rows=[8, 9])
+        with self.assertRaises(ValueError):
+            validate_completion(result)
+
+    def test_no_sheet_writes_before_verification(self):
+        for mode in ("live", "dry-run"):
+            write_manifest(self.path, {**self.data, "mode": mode})
+            with self.assertRaises(ValueError):
+                self.report()
+            with self.assertRaises(ValueError):
+                update_manifest(self.path, "google_sheet", "blocked", error="No posts")
+        write_manifest(self.path, self.data)
+        self.start()
+        self.verify()
+        with self.assertRaises(ValueError):
+            self.report()
+
+    def test_destination_must_be_configured(self):
+        both = self.both_posts()
+        self.save_readback(sheet_id=25)
+        alternate = self.config.with_name("alternate.json")
+        self.config.rename(alternate)
+        with self.assertRaises(FileNotFoundError):
+            self.report()
+        self.assertEqual(load_manifest(self.path), both)
+        with patch.dict(os.environ, {"LANKE_SHEET_CONFIG": str(alternate)}):
+            reported = self.report()
+            self.assertIn("#gid=25&range=A8:E8", validate_completion(reported)["google_sheet"]["url"])
+        write_manifest(self.config, {**self.sheet, "spreadsheet_id": "different"})
+        with self.assertRaises(ValueError):
+            validate_completion(reported)
+
+    def test_wrong_or_duplicate_readback_is_rejected(self):
+        both = self.both_posts()
+        values = expected_row(both)
+        for changes in ({"spreadsheet_id": "wrong"}, {"sheet_name": "other"},
+                        {"sheet_id": -1}, {"sheet_id": False}, {"row": 1}, {"row": "8"},
+                        {"matching_rows": 2}, {"matching_rows": True}, {"facebook_rows": []},
+                        {"linkedin_rows": [8, 10]}, {"facebook_rows": [9]}, {"linkedin_rows": [8.0]},
+                        {"observed_at": "2001-01-01T09:00:00Z"}, {"values": values[:4]},
+                        {"values": [values[0], "wrong time", *values[2:]]}):
+            self.save_readback(**changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.report()
+        self.assertEqual(load_manifest(self.path), both)
 
     def test_wrong_order_and_missing_submission_marker(self):
         with self.assertRaises(ValueError):

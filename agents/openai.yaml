@@ -1,4 +1,4 @@
 interface:
   display_name: "兰科社媒自动发布"
-  short_description: "为兰科 Cayama Hair 面向美国消费者制作并发布双平台产品图文"
-  default_prompt: "使用 $lanke-social-publisher 为兰科挑选一款官网产品，面向美国消费者发布一组 Facebook 和 LinkedIn 图文。"
+  short_description: "为兰科 Cayama Hair 面向美国消费者发布双平台图文并同步 Google 表格"
+  default_prompt: "使用 $lanke-social-publisher 为兰科挑选一款官网产品，面向美国消费者发布一组 Facebook 和 LinkedIn 图文，核验后同步登记到 Google 表格。"

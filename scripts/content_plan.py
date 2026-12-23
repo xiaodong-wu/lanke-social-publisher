@@ -21,6 +21,11 @@ def build_content_plan(product):
         'buyer_intent': 'U.S. consumers comparing devices for a personal at-home routine',
         'related_topics': [theme for theme, keys in themes.items() if set(keys).intersection(available)],
         'lifestyle_direction': 'Feature adult men from the U.S. or Europe as the primary subjects of daily-life scenes. Show a plausible home routine for this exact model. No testimonials or before-and-after imagery.',
+        'art_direction': (
+            'Prefer verified original brand assets. Otherwise use clearly illustrated, '
+            'non-photorealistic panels with linework and flat colors. Verify that neither '
+            'platform requires a label for this asset before posting.'
+        ),
         'instructions': (
             'Use American English and this specific model. Explain how its controls, fit or power '
             'source matter during an ordinary day. Distinguish a battery controller with a cord from '

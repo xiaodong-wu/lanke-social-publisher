@@ -79,16 +79,45 @@ def read_evidence(path, channel, url, started_at, verified_at):
     return proof
 
 
+def update_reporting(path, data, status, now, evidence, error):
+    """Write only local audit state under the caller's manifest lock."""
+    from validate_completion import expected_row, validate_completion, verified_sheet
+    reporting = data.setdefault("reporting", {})
+    old = reporting.get("google_sheet", {})
+    if status == "reported" and not error:
+        record = verified_sheet(data, evidence, now, path)
+    elif status == "blocked" and error and not evidence:
+        expected_row(data)
+        record = {"status": "blocked", "error": str(error)[:2000]}
+    else:
+        raise ValueError("Sheet reporting needs --status reported --evidence or --status blocked --error")
+    if old.get("status") == "reported":
+        validate_completion(data, path)
+        if record.get("url") != old["url"]:
+            raise ValueError("Preserve the previously verified Google Sheets row")
+        return data
+    record["updated_at"] = now
+    reporting["google_sheet"] = record
+    data.setdefault("history", []).append({"channel": "google_sheet", **record})
+    data["updated_at"] = now
+    write_manifest(path, data)
+    return data
+
+
 def update_manifest(path, channel, status, *, url=None, error=None, submission_started=False,
                     evidence=None, identity_id=None):
     path = Path(path).resolve()
     with (path.parent / ".publish.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         data = load_manifest(path)
+        now = datetime.now(timezone.utc).isoformat()
+        if channel == "google_sheet":
+            if submission_started or identity_id or url:
+                raise ValueError("Sheet reporting does not submit a post or accept a manual URL")
+            return update_reporting(path, data, status, now, evidence, error)
         old = data["channels"][channel]
         if old["status"] == "published":
             raise ValueError("Already verified. Skip this channel.")
-        now = datetime.now(timezone.utc).isoformat()
         record = {**old, "status": status, "updated_at": now}
         if submission_started or status == "published":
             if data["mode"] != "live":
@@ -128,13 +157,17 @@ def update_manifest(path, channel, status, *, url=None, error=None, submission_s
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
-    parser.add_argument("--channel", choices=IDENTITIES, required=True)
-    parser.add_argument("--status", choices=["pending", "published", "failed", "blocked"], required=True)
+    parser.add_argument("--channel", choices=[*IDENTITIES, "google_sheet"], required=True)
+    parser.add_argument("--status", choices=["pending", "published", "failed", "blocked", "reported"], required=True)
     for key in ["url", "error", "evidence", "identity-id"]:
         parser.add_argument("--" + key)
     parser.add_argument("--submission-started", action="store_true")
     args = vars(parser.parse_args())
-    print(json.dumps({"status": update_manifest(args.pop("manifest"), **args)["status"]}))
+    result = update_manifest(args.pop("manifest"), **args)
+    output = {"status": result["status"]}
+    if args["channel"] == "google_sheet":
+        output["google_sheet"] = result["reporting"]["google_sheet"]["status"]
+    print(json.dumps(output))
 
 
 if __name__ == "__main__":

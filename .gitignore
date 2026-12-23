@@ -9,3 +9,5 @@ evidence/
 *.local.*
 *.pem
 *.key
+
+.lanke-reporting.json
