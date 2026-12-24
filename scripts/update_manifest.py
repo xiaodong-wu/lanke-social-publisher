@@ -128,7 +128,7 @@ def update_manifest(path, channel, status, *, url=None, error=None, submission_s
             if status != "pending" or old.get("submission_started_at"):
                 raise ValueError("Already attempted or invalid submission. Reconcile before proceeding.")
             from validate_campaign import validate_campaign
-            validate_campaign(data)
+            validate_campaign(data, submitting=channel)
             record["submission_started_at"] = now
             data.setdefault("publishing_started_at", now)
         elif status == "published":

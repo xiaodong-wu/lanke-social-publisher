@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import re
@@ -434,14 +435,19 @@ def create_run(product: dict[str, Any], output_root: Path, plan: dict[str, Any],
     (source_dir / "product.html").write_text(product.pop("raw_html", ""), encoding="utf-8")
     write_manifest(run_dir / "product.json", product)
     write_manifest(run_dir / "content-plan.json", plan)
+    # Save the starting prompt. The operator updates it to the final tool input.
+    prompt_path = run_dir / "evidence" / "image-prompt.txt"
+    prompt_path.write_text(plan["image_prompt"].strip() + "\n", encoding="utf-8")
     now = datetime.now(timezone.utc).isoformat()
     manifest = {
-        "version": 1, "skill": "lanke-social-publisher", "mode": mode,
+        "version": 2, "skill": "lanke-social-publisher", "mode": mode,
+        "reference_sha256": hashlib.sha256(image_body).hexdigest(),
         "run_id": run_dir.name, "created_at": now, "updated_at": now, "status": "prepared",
         "product": {k: product[k] for k in ("title", "model", "source_url", "canonical_url")},
         "artifacts": {
             "product_json": str(run_dir / "product.json"), "content_plan": str(run_dir / "content-plan.json"),
             "source_hero": str(hero_path), "facebook_copy": str(run_dir / "facebook.txt"),
+            "image_prompt": str(prompt_path), "social_master": str(run_dir / "social-master.png"),
             "linkedin_copy": str(run_dir / "linkedin.txt"), "social_image": str(run_dir / "social.webp"),
             "social_upload": str(run_dir / "social-upload.jpg"), "review": str(run_dir / "evidence/review.json"),
         },
@@ -568,6 +574,8 @@ def select_candidate(candidates: list[dict[str, Any]], output_root: Path,
         write_manifest(manifest_path, manifest)
         return {"run_dir": str(run_dir), "manifest": str(manifest_path),
                 "product_json": str(run_dir / "product.json"),
+                "image_prompt": manifest["artifacts"]["image_prompt"],
+                "product_reference": manifest["artifacts"]["source_hero"],
                 "content_plan": str(run_dir / "content-plan.json"),
                 "core_keyword": plan["core_keyword"], "selected_product": product["title"],
                 "source_url": product["source_url"], "selection_log": str(log_path),

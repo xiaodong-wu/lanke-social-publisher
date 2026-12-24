@@ -111,7 +111,8 @@ def validate_transport(path):
         return {"format":"JPEG", "size":list(im.size), "bytes":path.stat().st_size, "metadata":metadata}
 
 
-REVIEW_KEYS = ("product_json", "content_plan", "source_hero", "facebook_copy",
+REVIEW_KEYS = ("product_json", "content_plan", "source_hero", "image_prompt", "social_master",
+               "facebook_copy",
                "linkedin_copy", "social_image", "social_upload")
 UNSUPPORTED = re.compile(
     r"\b(?:wholesale\w*|retailers?|resellers?|distributors?|oem|odm|moq|b2b|private[ -]?label|"
@@ -129,53 +130,75 @@ LABEL_RE = re.compile(
 )
 
 
-def check_artwork(review, model):
-    if review.get("asset_type") != "wearer_photo":
-        raise ValueError("Every campaign needs a verified photograph of a real adult wearing this model")
-    wearer = review.get("wearer")
-    if not isinstance(wearer, dict) or wearer.get("model") != model:
-        raise ValueError("Check the photographed device against the selected model")
-    for flag in ("real_adult", "worn_correctly", "visible_in_export", "authorized"):
-        if wearer.get(flag) is not True:
-            raise ValueError(f"Missing wearer review: {flag}")
-    for key in ("source", "verification", "file", "sha256"):
-        if not isinstance(wearer.get(key), str) or not wearer[key].strip():
-            raise ValueError(f"Missing wearer evidence: {key}")
-    if wearer.get("region") not in ("full", "top_left", "top_right", "bottom_left", "bottom_right"):
-        raise ValueError("Identify the wearer photograph in the final layout")
-    audit = review.get("disclosure_review")
-    if (not isinstance(audit, dict) or audit.get("required") is not False
-            or not isinstance(audit.get("basis"), str) or not audit["basis"].strip()):
-        raise ValueError("Check both platforms and use an asset that needs no disclosure label")
+def check_artwork(review, product):
+    if review.get("asset_type") != "product_reference_generation":
+        raise ValueError("Generate a new photorealistic wearer scene from this product reference")
+    generation = review.get("generation")
+    if (not isinstance(generation, dict) or generation.get("tool") != "image_gen"
+            or generation.get("model") != product["model"]
+            or not product.get("hero_image_url")
+            or generation.get("reference_url") != product["hero_image_url"]):
+        raise ValueError("Identify the selected model and the official reference used for generation")
+    for flag in ("photorealistic", "adult_wearing_device", "worn_correctly",
+                 "design_matches", "visible_in_export"):
+        if generation.get(flag) is not True:
+            raise ValueError(f"Missing generation review: {flag}")
     alt = review.get("alt_text", "")
     if LABEL_RE.search(alt) or re.search(r"\b(?:illustration|cartoon|drawing|rendering)\b", alt, re.I):
-        raise ValueError("Describe only the visible photograph in optional alternative text")
+        raise ValueError("Describe the visible device, wearer and activity in alternative text")
 
 
-def check_wearer_files(manifest, wearer):
-    """Detect missing or swapped assets. The reviewer verifies who and what the photo shows."""
-    folder = (artifact_path(manifest, "product_json").parent / "source").resolve()
-    relative = Path(wearer["file"])
-    photo = (folder / relative).resolve()
-    if (relative.is_absolute() or folder not in photo.parents or not photo.is_file()
-            or digest(photo) != wearer["sha256"]):
-        raise ValueError("Save the reviewed wearer photograph in source/ and verify its SHA-256")
-    with Image.open(photo) as original:
-        reference = crop_to_ratio(ImageOps.exif_transpose(original).convert("RGB"), 1.0)
-        reference = reference.resize((96, 96), Image.Resampling.LANCZOS)
+def square_sample(path):
+    with Image.open(path) as im:
+        area = crop_to_ratio(ImageOps.exif_transpose(im).convert("RGB"), 1.0)
+        return area.resize((96, 96), Image.Resampling.LANCZOS)
+
+
+def sample_difference(first, second):
+    return max(ImageStat.Stat(ImageChops.difference(first, second)).mean)
+
+
+def check_generated_files(manifest, model):
+    """Catch reused product images and switched exports. Reviewers check the visible design."""
+    if digest(artifact_path(manifest, "source_hero")) != manifest.get("reference_sha256"):
+        raise ValueError("Use the original product reference from this selection")
+    prompt = artifact_path(manifest, "image_prompt").read_text(encoding="utf-8")
+    if set(re.findall(r"\bC\d{2,}\b", prompt.upper())) != {model}:
+        raise ValueError("Save the final image prompt with only the selected CAYAMA model")
+    master = artifact_path(manifest, "social_master")
+    with Image.open(master) as im:
+        if im.format != "PNG" or min(im.size) < 960 or abs(im.width / im.height - 1) > 0.01:
+            raise ValueError("Keep the square generated PNG master at its original resolution")
+        im.verify()
+    reference = square_sample(artifact_path(manifest, "source_hero"))
+    generated = square_sample(master)
+    if sample_difference(reference, generated) <= 2:
+        raise ValueError("A copy of the product reference cannot replace a generated scene")
     for key in ("social_image", "social_upload"):
-        with Image.open(artifact_path(manifest, key)) as exported:
-            area = exported.convert("RGB")
-            region = wearer["region"]
-            if region != "full":
-                w, h = area.width // 2, area.height // 2
-                x = w if region.endswith("right") else 0
-                y = h if region.startswith("bottom") else 0
-                area = area.crop((x, y, x + w, y + h))
-            sample = area.resize(reference.size, Image.Resampling.LANCZOS)
-            error = ImageStat.Stat(ImageChops.difference(reference, sample)).mean
-            if max(error) > 8:
-                raise ValueError(f"Reviewed wearer photograph does not match {key} at {region}")
+        if sample_difference(generated, square_sample(artifact_path(manifest, key))) > 8:
+            raise ValueError(f"The generated master does not match {key}")
+
+
+def check_disclosure(review, *, live, submitting=None):
+    """Review platform rules independently. Drafts do not require a logged-in preview."""
+    if not live:
+        return
+    audit = review.get("disclosure_review")
+    if not isinstance(audit, dict):
+        raise ValueError("Check the current disclosure rules for each platform")
+    for channel in IDENTITIES:
+        entry = audit.get(channel)
+        if (not isinstance(entry, dict) or not isinstance(entry.get("basis"), str)
+                or not entry["basis"].strip() or entry.get("status") not in
+                ("not_required", "required", "automatic")):
+            raise ValueError(f"Unresolved disclosure rules for {channel}")
+        if entry["status"] != "not_required":
+            raise ValueError(f"{channel} would show a disclosure label. Keep the generated draft.")
+        preview = entry.get("preview")
+        if preview is not None and preview != "no_label":
+            raise ValueError(f"Resolve the conflicting {channel} preview before publication")
+        if submitting == channel and preview is None:
+            raise ValueError(f"Verify the disclosure setting in the {channel} preview")
 
 
 def consumer_check(value, model):
@@ -210,7 +233,7 @@ def current_selection(manifest, product_url):
         raise ValueError("Only the current selected product can be submitted")
 
 
-def validate_campaign(manifest):
+def validate_campaign(manifest, *, submitting=None):
     for channel, identity in IDENTITIES.items():
         if manifest["channels"][channel].get("identity_id") != identity:
             raise ValueError("Target identity mismatch")
@@ -233,8 +256,9 @@ def validate_campaign(manifest):
     if plan.get("source_url") != product_url or not plan.get("core_keyword"):
         raise ValueError("Check content plan source and model")
     review = json.loads(artifact_path(manifest, "review").read_text(encoding="utf-8"))
-    check_artwork(review, product["model"])
-    check_wearer_files(manifest, review["wearer"])
+    check_artwork(review, product)
+    check_generated_files(manifest, product["model"])
+    check_disclosure(review, live=manifest["mode"] == "live", submitting=submitting)
     checks = ("source_review", "copy_review", "image_review", "lifestyle_review")
     if (review.get("product_url") != product_url or review.get("material_issues")
             or any(review.get(k) != "passed" for k in checks) or not review.get("scene")):

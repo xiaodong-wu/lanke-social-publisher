@@ -1,4 +1,4 @@
 interface:
   display_name: "兰科社媒自动发布"
-  short_description: "为兰科发布面向美国消费者的真人佩戴图文并同步 Google 表格"
-  default_prompt: "使用 $lanke-social-publisher 为兰科挑选一款官网产品，使用当款真人佩戴实拍，以欧美成年男性为主，面向美国消费者发布 Facebook 和 LinkedIn 图文，核验后同步登记到 Google 表格。"
+  short_description: "参考兰科产品图生成写实居家佩戴四宫格，双平台发布并登记 Google 表格"
+  default_prompt: "使用 $lanke-social-publisher 参考选中型号的官网产品图生成写实佩戴四宫格，优先欧美成年男性居家使用。面向美国消费者分别发布 Facebook 和 LinkedIn 图文，核验后同步登记到 Google 表格。"
