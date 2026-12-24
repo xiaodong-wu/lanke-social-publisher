@@ -20,11 +20,17 @@ def build_content_plan(product):
         'source_url': product['canonical_url'],
         'buyer_intent': 'U.S. consumers comparing devices for a personal at-home routine',
         'related_topics': [theme for theme, keys in themes.items() if set(keys).intersection(available)],
-        'lifestyle_direction': 'Feature adult men from the U.S. or Europe as the primary subjects of daily-life scenes. Show a plausible home routine for this exact model. No testimonials or before-and-after imagery.',
+        'lifestyle_direction': (
+            f'Every post must show a real adult wearing the CAYAMA {model} correctly. '
+            'Prioritize American or European men in everyday settings. '
+            'No testimonials or before-and-after imagery.'
+        ),
         'art_direction': (
-            'Prefer verified original brand assets. Otherwise use clearly illustrated, '
-            'non-photorealistic panels with linework and flat colors. Verify that neither '
-            'platform requires a label for this asset before posting.'
+            'Use authorized photography with a verified source. Include a clearly visible '
+            'wearer in the final upload. Prefer a four-panel photo layout. A single '
+            'wearer photo is acceptable. No cartoons, illustrations, synthetic people, '
+            'virtual try-ons or product-only layouts. If provenance, model, wearing '
+            'position or no-label eligibility is uncertain, stop before publication.'
         ),
         'instructions': (
             'Use American English and this specific model. Explain how its controls, fit or power '

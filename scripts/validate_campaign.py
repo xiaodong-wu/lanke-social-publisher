@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import hashlib
-from PIL import Image
-from optimize_image import validate as validate_webp, inspect_metadata
+from PIL import Image, ImageChops, ImageOps, ImageStat
+from optimize_image import validate as validate_webp, inspect_metadata, crop_to_ratio
 from update_manifest import IDENTITIES, load_manifest
 from scrape_product import normalize_url, is_product_path
 from urllib.parse import urlparse
@@ -129,15 +129,53 @@ LABEL_RE = re.compile(
 )
 
 
-def check_artwork(review):
-    if review.get("asset_type") not in {"brand_original", "illustration"}:
-        raise ValueError("Use verified brand imagery or clearly non-photorealistic illustration")
+def check_artwork(review, model):
+    if review.get("asset_type") != "wearer_photo":
+        raise ValueError("Every campaign needs a verified photograph of a real adult wearing this model")
+    wearer = review.get("wearer")
+    if not isinstance(wearer, dict) or wearer.get("model") != model:
+        raise ValueError("Check the photographed device against the selected model")
+    for flag in ("real_adult", "worn_correctly", "visible_in_export", "authorized"):
+        if wearer.get(flag) is not True:
+            raise ValueError(f"Missing wearer review: {flag}")
+    for key in ("source", "verification", "file", "sha256"):
+        if not isinstance(wearer.get(key), str) or not wearer[key].strip():
+            raise ValueError(f"Missing wearer evidence: {key}")
+    if wearer.get("region") not in ("full", "top_left", "top_right", "bottom_left", "bottom_right"):
+        raise ValueError("Identify the wearer photograph in the final layout")
     audit = review.get("disclosure_review")
     if (not isinstance(audit, dict) or audit.get("required") is not False
             or not isinstance(audit.get("basis"), str) or not audit["basis"].strip()):
         raise ValueError("Check both platforms and use an asset that needs no disclosure label")
-    if LABEL_RE.search(review.get("alt_text", "")):
-        raise ValueError("Describe only the visible content in optional alternative text")
+    alt = review.get("alt_text", "")
+    if LABEL_RE.search(alt) or re.search(r"\b(?:illustration|cartoon|drawing|rendering)\b", alt, re.I):
+        raise ValueError("Describe only the visible photograph in optional alternative text")
+
+
+def check_wearer_files(manifest, wearer):
+    """Detect missing or swapped assets. The reviewer verifies who and what the photo shows."""
+    folder = (artifact_path(manifest, "product_json").parent / "source").resolve()
+    relative = Path(wearer["file"])
+    photo = (folder / relative).resolve()
+    if (relative.is_absolute() or folder not in photo.parents or not photo.is_file()
+            or digest(photo) != wearer["sha256"]):
+        raise ValueError("Save the reviewed wearer photograph in source/ and verify its SHA-256")
+    with Image.open(photo) as original:
+        reference = crop_to_ratio(ImageOps.exif_transpose(original).convert("RGB"), 1.0)
+        reference = reference.resize((96, 96), Image.Resampling.LANCZOS)
+    for key in ("social_image", "social_upload"):
+        with Image.open(artifact_path(manifest, key)) as exported:
+            area = exported.convert("RGB")
+            region = wearer["region"]
+            if region != "full":
+                w, h = area.width // 2, area.height // 2
+                x = w if region.endswith("right") else 0
+                y = h if region.startswith("bottom") else 0
+                area = area.crop((x, y, x + w, y + h))
+            sample = area.resize(reference.size, Image.Resampling.LANCZOS)
+            error = ImageStat.Stat(ImageChops.difference(reference, sample)).mean
+            if max(error) > 8:
+                raise ValueError(f"Reviewed wearer photograph does not match {key} at {region}")
 
 
 def consumer_check(value, model):
@@ -195,7 +233,8 @@ def validate_campaign(manifest):
     if plan.get("source_url") != product_url or not plan.get("core_keyword"):
         raise ValueError("Check content plan source and model")
     review = json.loads(artifact_path(manifest, "review").read_text(encoding="utf-8"))
-    check_artwork(review)
+    check_artwork(review, product["model"])
+    check_wearer_files(manifest, review["wearer"])
     checks = ("source_review", "copy_review", "image_review", "lifestyle_review")
     if (review.get("product_url") != product_url or review.get("material_issues")
             or any(review.get(k) != "passed" for k in checks) or not review.get("scene")):
