@@ -11,9 +11,17 @@
 
 先生成并审核本批图文。正式提交前按写实生成人物的实际类型核对 [Facebook 帮助中心](https://www.facebook.com/help/7434563519957988/) 和 LinkedIn 当前规则。没有弹窗不能单独证明无需披露。正文、话题标签、配图和替代文字均不自行添加可选 AI 标识。不把生成图称为实拍，不虚假声明，不通过改写文件或反复上传规避平台标识。
 
-在 `evidence/review.json` 的 `disclosure_review` 对象中分别填写 `facebook` 和 `linkedin`。每个平台的 `basis` 写本次核查依据，`status` 按实际情况填 `not_required`（无需披露）、`required`（强制披露）、`automatic`（平台自动标记）或 `unknown`（未确认）。仅需草稿时可跳过平台核查。
+在 `evidence/review.json` 的 `disclosure_review` 下分别记录 `facebook` 和 `linkedin`，按平台独立处理。先写明本次规则依据 `basis` 与适用状态 `status`。进入各自发布框后再核实实际设置并填写该平台的 `preview`，尚未查看的预览留空或省略。仅生成草稿可跳过平台核查。
 
-当前保留无标识要求。两平台都核实为 `not_required` 才能进入发布。若平台要求披露、已标记或规则无法确认，保留生成稿并记录阻塞，停止新提交并通知用户。不要改用官网旧图、插画或其他型号代替。每个平台最终提交前将实际核对的无标识预览结果记为该平台的 `preview` 值 `no_label`，不能提前代填。预览与先前判断不一致时以实际规则和界面为准。
+| 平台对本帖的要求 | status | 提交前的操作 | preview |
+|---|---|---|---|
+| 必须由发布者披露 | `required` | 用本帖原生 AI 标签或声明功能如实标识，确认开启后继续发布 | `label_enabled` |
+| 无需标识或仅为可选项 | `not_required` | 不添加标识，若本帖可选开关默认开启则关闭，确认后继续发布 | `no_label` |
+| 平台已自动加标且无需额外声明 | `automatic` | 保留平台标识，不重复添加，继续发布 | `automatic` |
+
+若平台已自动标记但仍强制发布者单独声明，按 `required` 处理。仅出现开关或建议不能视为强制，已核实的强制规则也不能因开关默认关闭而忽略。不要把一个平台的要求套到另一个平台。不要改账号或公共主页的全局设置。
+
+提示或预览与记录不符时，先核对当前规则、调整该帖设置、更新实际核验记录并重新验证。强制披露已完成或平台自动标记本身均不阻断发布。仅在规则仍不明确、强制声明无法完成或预览冲突未解决时保留进度，记录具体阻塞并报告。不得用虚假记录放行。不要改用官网旧图、插画或其他型号代替。
 
 ## 逐条执行
 
@@ -39,7 +47,7 @@ python3 "$S/update_manifest.py" "$M" --channel "$CH" --status pending --submissi
 | observed_at | 带时区 ISO 8601 核验时间，在提交标记与写入核验结果之间 |
 | url | 从平台取得并验证的 HTTPS 帖子链接 |
 | copy_matched、image_matched | 只有实际对照成功才各记为布尔值 true |
-| disclosure | 记录披露选项及实际处理，无提示时明确写明未见提示 |
+| disclosure | 记录该平台的要求、实际操作和原帖标识显示情况。仅看到发布设置时说明原帖显示尚未核实 |
 
 ```bash
 python3 "$S/update_manifest.py" "$M" --channel "$CH" --status published \

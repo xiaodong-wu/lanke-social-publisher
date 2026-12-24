@@ -1,8 +1,10 @@
 """Offline selection-to-submission tests. Solid-color files stand in for tool outputs."""
 import io
 import json
+import os
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,8 +12,10 @@ from PIL import Image
 
 import scrape_product as catalog
 from test_catalog import DETAIL, parsed
-from update_manifest import load_manifest, update_manifest, write_manifest
+from test_workflow import POSTS
+from update_manifest import IDENTITIES, load_manifest, update_manifest, write_manifest
 from validate_campaign import REVIEW_KEYS, artifact_path, digest, validate_campaign
+from validate_completion import expected_row, validate_completion
 
 
 class GenerationTests(unittest.TestCase):
@@ -65,8 +69,78 @@ class GenerationTests(unittest.TestCase):
         self.review["sha256"] = {k: digest(self.files[k]) for k in REVIEW_KEYS}
         write_manifest(self.files["review"], self.review)
 
-    def start(self):
-        return update_manifest(self.path, "facebook", "pending", submission_started=True)
+    def start(self, channel="facebook"):
+        return update_manifest(self.path, channel, "pending", submission_started=True)
+
+    def verify_post(self, channel):
+        evidence = self.path.with_name(channel + "-public.json")
+        write_manifest(evidence, {
+            "author": "Cayama Hair", "identity_id": IDENTITIES[channel], "url": POSTS[channel],
+            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "disclosure": self.review["disclosure_review"][channel]["preview"],
+            "copy_matched": True, "image_matched": True,
+        })
+        return update_manifest(self.path, channel, "published", url=POSTS[channel],
+                               identity_id=IDENTITIES[channel], evidence=evidence)
+
+    def test_required_then_optional_and_sheet_repair(self):
+        audit = self.review["disclosure_review"]
+        audit["facebook"].update(status="required", preview="label_enabled")
+        self.save_review()
+        self.start()
+        first = self.verify_post("facebook")
+        self.assertEqual(first["status"], "partial")
+        audit["linkedin"]["preview"] = "label_enabled"
+        self.save_review()
+        with self.assertRaises(ValueError):
+            self.start("linkedin")
+        self.assertEqual(load_manifest(self.path), first)
+        audit["linkedin"]["preview"] = "no_label"
+        self.save_review()
+        self.start("linkedin")
+        both = self.verify_post("linkedin")
+        self.assertEqual(both["status"], "published")
+        for channel in ("facebook", "linkedin"):
+            self.assertEqual(both["channels"][channel]["disclosure_review"], audit[channel])
+
+        # A reporting retry must depend only on the two verified posts.
+        update_manifest(self.path, "google_sheet", "blocked", error="Offline test interruption")
+        self.files["review"].unlink()
+        sheet = {"spreadsheet_id": "demo-sheet", "sheet_name": "工作表1"}
+        config = self.path.with_name("config.json")
+        readback = self.path.with_name("sheet-readback.json")
+        write_manifest(config, sheet)
+        write_manifest(readback, {**sheet, "row": 5, "sheet_id": 0, "matching_rows": 1,
+                                  "facebook_rows": [5], "linkedin_rows": [5],
+                                  "values": expected_row(both)})
+        with patch.dict(os.environ, {"LANKE_SHEET_CONFIG": str(config.resolve())}):
+            result = update_manifest(self.path, "google_sheet", "reported", evidence=readback)
+            self.assertEqual(validate_completion(result)["status"], "complete")
+            self.assertEqual(result["channels"], both["channels"])
+
+    def test_automatic_then_required(self):
+        audit = self.review["disclosure_review"]
+        audit["facebook"].update(status="automatic", preview="automatic")
+        audit["linkedin"]["status"] = "required"
+        self.save_review()
+        marker = self.start()
+        self.assertEqual(marker["channels"]["facebook"]["disclosure_review"], audit["facebook"])
+        self.verify_post("facebook")
+        audit["linkedin"]["preview"] = "label_enabled"
+        self.save_review()
+        self.start("linkedin")
+        self.assertEqual(self.verify_post("linkedin")["status"], "published")
+
+    def test_missing_or_incorrect_disclosure_leaves_no_marker(self):
+        for status, preview in (("required", "no_label"), ("required", None),
+                                ("not_required", "label_enabled"), ("automatic", "no_label"),
+                                ("unknown", "no_label")):
+            with self.subTest(status=status, preview=preview):
+                self.review["disclosure_review"]["facebook"].update(status=status, preview=preview)
+                self.save_review()
+                with self.assertRaises(ValueError):
+                    self.start()
+                self.assertEqual(load_manifest(self.path), self.data)
 
     def test_reference_to_submission_without_a_wearer_photo(self):
         self.assertEqual(validate_campaign(self.data)["status"], "validated")

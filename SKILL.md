@@ -23,9 +23,9 @@ description: 为兰科 CAYAMA / Cayama Hair 从 cayamahair.com/products/ 选品�
 2. **选品。** 运行 `python3 "$S/scrape_product.py" --mode live --output-root "$ROOT"`，预览改为 `--mode dry-run`。指定产品追加 `--product-url 官网详情页`。把返回的 run_dir 和 manifest 绝对路径分别赋给 `R` 和 `M`。抽选时遍历目录和分页，按规范网址去重，随机审查最多十款。指定产品默认不替换。保留 selection.json、可用的 catalog.json、页面原文和主图。返回的 product_reference 是本批主图路径，image_prompt 是起始提示词文件。
 3. **来源与文案。** 对照 `source/product.html`、`product.json` 和 `content-plan.json`，按[内容与图像审核](references/content-spec.md)逐项核实。用个人体验场景解释电源、控制或计时方式，禁止虚构疗效及见证。分别保存 facebook.txt 和 linkedin.txt。两平台正文沿用无网址格式，产品链接放在执行报告中。
 4. **生成佩戴图。** 先查看本批主图和必要的同款细节图。按[配图规范](references/content-spec.md)将主图作为实际图片输入，调用内置 image_gen 生成一张 1:1 写实四宫格。每格展示正确佩戴当款设备的成年人物。无需现成人物照片，不直接发布官网图、旧成图、卡通插画或纯产品图。保存提示词、原稿和两份导出图并完成图文审核。
-5. **提交前。** 运行 `python3 "$S/validate_campaign.py" "$M"`。dry-run 只做本地验证。正式发布先核对两平台披露要求，再按[发布与恢复](references/publishing.md)检查各自预览。更换文案或图片后重新审核。随机任务在首次提交前有产品证据冲突或主图与型号不符时，可用 `python3 "$S/scrape_product.py" --retry-from "$M" --reason "具体原因"` 在原台账上换品。指定型号不擅自替换。生成、网络和平台问题不换品。
+5. **提交前。** 正式发布先按[发布与恢复](references/publishing.md)分别核对 Facebook 和 LinkedIn 的 AI 标识要求。强制时如实开启并继续发布，非强制时不添加，平台自动加标且已满足要求时保留并继续。记录规则后运行 `python3 "$S/validate_campaign.py" "$M"`，各平台提交前核实实际预览。dry-run 只做本地验证。更换文案或图片后重新审核。随机任务在首次提交前有产品证据冲突或主图与型号不符时，可用 `python3 "$S/scrape_product.py" --retry-from "$M" --reason "具体原因"` 在原台账上换品。指定型号不擅自替换。生成、网络和平台问题不换品。
 6. **发布与核验。** 按[发布与恢复](references/publishing.md)依次执行 Facebook、LinkedIn，每次最终提交前记录永久标记，观察真实帖子并保存链接。结果不明时先核对已发布列表，禁止重复点击。脚本只处理公开采集、文件和状态，社媒发布由已登录浏览器完成。
-7. **登记和报告。** 双平台核验后立即按[登记规范](references/reporting.md)生成五个值、查重、写入 Google Sheets 并回读唯一匹配行，记录 reported。执行 `python3 "$S/validate_completion.py" "$M"` 通过才算完整成功。表格失败只修复登记，不重复发帖。中文报告产品链接、选品和跳过原因、两个平台状态与真实帖子链接、表格行号与链接、运行目录及台账。说明任何未核实项。公开仓库只能包含可复用的技能、说明、脚本和测试。
+7. **登记和报告。** 双平台核验后立即按[登记规范](references/reporting.md)生成五个值、查重、写入 Google Sheets 并回读唯一匹配行，记录 reported。执行 `python3 "$S/validate_completion.py" "$M"` 通过才算完整成功。表格失败只修复登记，不重复发帖。中文报告产品链接、选品和跳过原因、两个平台的发布状态、AI 标识处理与真实帖子链接、表格行号与链接、运行目录及台账。说明任何未核实项。公开仓库只能包含可复用的技能、说明、脚本和测试。
 
 ## 本地回归
 

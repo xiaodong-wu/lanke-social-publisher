@@ -42,7 +42,7 @@ python3 "$S/validate_campaign.py" "$M" --hashes
 | asset_type | `product_reference_generation` |
 | generation | `tool` 填 `image_gen`，`model` 填当款型号，`reference_url` 填该产品的 hero_image_url。多图参考时在 `additional_references` 记录辅助图片来源 |
 | generation 内的审核项 | `photorealistic`、`adult_wearing_device`、`worn_correctly`、`design_matches`、`visible_in_export` 分别表示写实风格、成年人佩戴、佩戴正确、外观与当款一致、导出后仍清晰。逐项核实后才填布尔值 true |
-| disclosure_review | 正式任务按[发布与恢复](publishing.md)分别记录 facebook 和 linkedin 的规则与预览。仅生成草稿可省略 |
+| disclosure_review | 正式任务按[发布与恢复](publishing.md)分别记录 facebook 和 linkedin 的规则依据、强制或可选状态及实际预览。强制时使用平台原生标识，自动加标不重复添加。仅生成草稿可省略 |
 | alt_text | 若填写，保存实际英文图片描述 |
 | scene | 记录各格人物、场景、动作、佩戴方向和结构核对结果 |
 | material_issues | 未解决问题数组，发布时应为空 |

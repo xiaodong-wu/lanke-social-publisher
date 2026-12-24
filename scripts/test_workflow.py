@@ -37,9 +37,13 @@ class WorkflowTests(unittest.TestCase):
         write_manifest(self.path, self.data)
 
     def start(self, channel=FB):
-        with patch("validate_campaign.validate_campaign") as review:
+        audit = {"status": "not_required", "basis": "Offline rule", "preview": "no_label"}
+        validation = {"disclosure_review": {channel: audit}}
+        with patch("validate_campaign.validate_campaign", return_value=validation) as review:
             result = update_manifest(self.path, channel, "pending", submission_started=True)
             review.assert_called_once()
+            self.assertEqual(review.call_args.kwargs["submitting"], channel)
+            self.assertEqual(result["history"][-1]["disclosure_review"], audit)
             return result
 
     def verify(self, channel=FB, *, publisher=None, **overrides):

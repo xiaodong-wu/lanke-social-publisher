@@ -179,6 +179,13 @@ def check_generated_files(manifest, model):
             raise ValueError(f"The generated master does not match {key}")
 
 
+DISCLOSURE_PREVIEWS = {
+    "required": "label_enabled",
+    "not_required": "no_label",
+    "automatic": "automatic",
+}
+
+
 def check_disclosure(review, *, live, submitting=None):
     """Review platform rules independently. Drafts do not require a logged-in preview."""
     if not live:
@@ -189,16 +196,16 @@ def check_disclosure(review, *, live, submitting=None):
     for channel in IDENTITIES:
         entry = audit.get(channel)
         if (not isinstance(entry, dict) or not isinstance(entry.get("basis"), str)
-                or not entry["basis"].strip() or entry.get("status") not in
-                ("not_required", "required", "automatic")):
+                or not entry["basis"].strip() or not isinstance(entry.get("status"), str)
+                or entry["status"] not in DISCLOSURE_PREVIEWS):
             raise ValueError(f"Unresolved disclosure rules for {channel}")
-        if entry["status"] != "not_required":
-            raise ValueError(f"{channel} would show a disclosure label. Keep the generated draft.")
+        expected = DISCLOSURE_PREVIEWS[entry["status"]]
         preview = entry.get("preview")
-        if preview is not None and preview != "no_label":
-            raise ValueError(f"Resolve the conflicting {channel} preview before publication")
+        if preview is not None and preview != expected:
+            raise ValueError(f"Resolve the conflicting {channel} preview: expected {expected}")
         if submitting == channel and preview is None:
-            raise ValueError(f"Verify the disclosure setting in the {channel} preview")
+            raise ValueError(f"Verify {expected} in the {channel} preview before submission")
+    return audit
 
 
 def consumer_check(value, model):
@@ -258,7 +265,7 @@ def validate_campaign(manifest, *, submitting=None):
     review = json.loads(artifact_path(manifest, "review").read_text(encoding="utf-8"))
     check_artwork(review, product)
     check_generated_files(manifest, product["model"])
-    check_disclosure(review, live=manifest["mode"] == "live", submitting=submitting)
+    disclosure = check_disclosure(review, live=manifest["mode"] == "live", submitting=submitting)
     checks = ("source_review", "copy_review", "image_review", "lifestyle_review")
     if (review.get("product_url") != product_url or review.get("material_issues")
             or any(review.get(k) != "passed" for k in checks) or not review.get("scene")):
@@ -281,7 +288,8 @@ def validate_campaign(manifest, *, submitting=None):
         raise ValueError("The final WebP and upload JPEG dimensions differ")
     return {"status": "validated", "mode": manifest["mode"],
             "facebook": validate_facebook(fb), "linkedin": validate_linkedin(li),
-            "social": social, "transport": upload, "editorial_review": "recorded"}
+            "social": social, "transport": upload, "editorial_review": "recorded",
+            "disclosure_review": disclosure}
 
 
 def main():

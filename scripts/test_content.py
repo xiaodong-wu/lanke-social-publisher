@@ -38,7 +38,7 @@ class ContentTests(unittest.TestCase):
     def test_draft_and_publication_disclosure_checks(self):
         check_disclosure({}, live=False)
         entry = {"status": "not_required", "basis": "Test rule", "preview": "no_label"}
-        for status in ("unknown", "required", "automatic", None):
+        for status in ("unknown", None, "", [], True):
             audit = {"facebook": entry, "linkedin": {**entry, "status": status}}
             check_disclosure({"disclosure_review": audit}, live=False)
             with self.subTest(status=status), self.assertRaises(ValueError):
@@ -54,6 +54,30 @@ class ContentTests(unittest.TestCase):
         audit["linkedin"]["preview"] = "automatic"
         with self.assertRaisesRegex(ValueError, "conflicting linkedin preview"):
             check_disclosure(review, live=True, submitting="facebook")
+
+    def test_platform_rules_are_independent(self):
+        states = {"required": "label_enabled", "not_required": "no_label", "automatic": "automatic"}
+        for fb in states:
+            for li in states:
+                audit = {channel: {"status": status, "basis": "Test rule", "preview": states[status]}
+                         for channel, status in (("facebook", fb), ("linkedin", li))}
+                for channel in audit:
+                    with self.subTest(facebook=fb, linkedin=li, channel=channel):
+                        checked = check_disclosure({"disclosure_review": audit}, live=True, submitting=channel)
+                        self.assertEqual(checked[channel], audit[channel])
+
+    def test_enforce_actual_preview_only_at_submission(self):
+        cases = {"required": "label_enabled", "not_required": "no_label", "automatic": "automatic"}
+        for status, expected in cases.items():
+            entry = {"status": status, "basis": "Platform test fixture"}
+            review = {"disclosure_review": {"facebook": entry, "linkedin": dict(entry)}}
+            check_disclosure(review, live=True)
+            for preview in (None, "label_enabled", "no_label", "automatic", "unknown", True):
+                if preview == expected:
+                    continue
+                entry["preview"] = preview
+                with self.subTest(status=status, preview=preview), self.assertRaisesRegex(ValueError, "preview"):
+                    check_disclosure(review, live=True, submitting="facebook")
 
     def test_optional_ai_labels_do_not_belong_in_social_copy(self):
         consumer_check("CAYAMA C07 for your daily routine. #CayamaHair #AtHomeHairCare", "C07")
